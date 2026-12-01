@@ -1853,6 +1853,16 @@ async function loadAppointmentsFresh(){
 // the base for the local save, instead of calling loadAppointments()
 // again (which, with Supabase down, would just return an empty/stale
 // local list and make the record impossible to find).
+
+// Se o servidor (Supabase) não salvar, NÃO guardamos só neste aparelho:
+// isso fazia o bloqueio/agendamento aparecer para quem fez e sumir para os clientes.
+let _lastDbAlert = 0;
+function notifyDbFailure(){
+  const now = Date.now();
+  if(now - _lastDbAlert < 4000) return;
+  _lastDbAlert = now;
+  try{ alert('Não foi possível salvar no servidor agora (conexão instável). Nada foi alterado para os clientes. Tente novamente em alguns segundos.'); }catch(e){}
+}
 function fallbackBaseList(){
   return Array.isArray(state.appointmentsCache)
     ? state.appointmentsCache.slice()
@@ -1871,7 +1881,7 @@ async function insertAppointment(obj){
     }catch(e){
       // horário já ocupado (trava do banco): NÃO salva só neste aparelho, avisa que ocupou
       if(e && (e.code === '23505' || /duplicate key|unique constraint/i.test(e.message || ''))) return null;
-      console.error('Supabase insert failed, falling back to local storage:', e);
+      console.error('Supabase insert failed:', e); notifyDbFailure(); return null;
       // falls through to the local fallback below instead of giving up
     }
   }
@@ -1894,7 +1904,7 @@ async function insertAppointmentsBulk(objs){
       if(state.appointmentsCache) created.forEach(r => state.appointmentsCache.push(r));
       return created;
     }catch(e){
-      console.error('Supabase bulk insert failed, falling back to local storage:', e);
+      console.error('Supabase bulk insert failed:', e); notifyDbFailure(); return null;
     }
   }
   const latest = fallbackBaseList() || await loadAppointments();
@@ -1917,7 +1927,7 @@ async function updateAppointmentRow(id, patch){
       }
       return true;
     }catch(e){
-      console.error('Supabase update failed, falling back to local storage:', e);
+      console.error('Supabase update failed:', e); notifyDbFailure(); return false;
     }
   }
   const latest = fallbackBaseList() || await loadAppointments();
@@ -1937,7 +1947,7 @@ async function deleteAppointmentRow(id){
       if(state.appointmentsCache) state.appointmentsCache = state.appointmentsCache.filter(a => a.id !== id);
       return true;
     }catch(e){
-      console.error('Supabase delete failed, falling back to local storage:', e);
+      console.error('Supabase delete failed:', e); notifyDbFailure(); return false;
     }
   }
   const latest = fallbackBaseList() || await loadAppointments();
@@ -1965,7 +1975,7 @@ async function deleteBlockedForDate(date, scope){
       if(state.appointmentsCache) state.appointmentsCache = state.appointmentsCache.filter(a => !(a.date === date && a.status === 'blocked' && blockMatchesScope(a, scope)));
       return true;
     }catch(e){
-      console.error('Supabase bulk delete failed, falling back to local storage:', e);
+      console.error('Supabase bulk delete failed:', e); notifyDbFailure(); return false;
     }
   }
   const latest = fallbackBaseList() || await loadAppointments();
