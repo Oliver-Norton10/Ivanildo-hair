@@ -1562,6 +1562,7 @@ const SLOT_MINUTES = 30;
 // atende até as 12h. Vale SÓ pra área masculina; a feminina segue normal.
 const MASC_AWAY_WEEKDAYS = [2, 4, 6]; // terça, quinta, sábado
 const MASC_AWAY_FROM = '12:00';
+const FEM_MAX_PER_SLOT = 2; // clientes por horário na área feminina
 const CLOSED_WEEKDAYS = [0, 1]; // 0 = domingo, 1 = segunda
 // Em dezembro o movimento aumenta e o Ivanildo passa a atender também
 // nas segundas-feiras. Ele continua podendo bloquear um dia específico
@@ -2102,7 +2103,7 @@ function takenTimesForScopeBase(dateISO, scope){
 // date+time, given what's already on the books:
 // - a blocked slot always wins, for any category
 // - masculino is always one-client-per-slot, independent of feminino
-// - feminino has NO limit set by the system, for any service — Ivanildo
+// - feminino: limite de FEM_MAX_PER_SLOT clientes por horário (as funcionárias ainda podem bloquear) — Ivanildo
 //   decides on the spot, per case, how many clients he can actually take
 //   at a given hour (the occupancy panel below helps him track it)
 function isSlotTakenFor(date, time, category, servicesList, excludeId){
@@ -2116,7 +2117,9 @@ function isSlotTakenFor(date, time, category, servicesList, excludeId){
     return sameSlot.some(a => a.category === 'masculino');
   }
 
-  return false; // feminino: never blocked by another feminino booking
+  // feminino: no máximo FEM_MAX_PER_SLOT clientes por horário; a 2ª já fecha o horário
+  const femCount = sameSlot.filter(a => a.category === 'feminino' && a.status !== 'blocked').length;
+  return femCount >= FEM_MAX_PER_SLOT;
 }
 
 function isMascAwayDay(iso){
