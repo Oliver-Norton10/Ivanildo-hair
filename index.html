@@ -1362,7 +1362,7 @@
   <footer class="notice">
     Ivanildo Hair · agendamentos salvos automaticamente na nuvem.<br>
     Nenhum horário é reservado em duplicidade.<br>
-    <span style="font-size:11px; opacity:.6;">versão 03/12 · limite 2 por horário (feminino)</span><br><br>
+    <span style="font-size:11px; opacity:.6;">versão 03/12b · limite 2 por horário (feminino)</span><br><br>
     <span id="ownerAccessBtn" data-action="open-owner-gate" style="text-decoration:underline; cursor:pointer;">área do proprietário</span>
   </footer>
 
@@ -1511,6 +1511,16 @@
       <h3 class="modal-title">Falta o seu contato</h3>
       <p class="modal-sub" id="phoneNoticeText"></p>
       <button class="btn-primary" data-action="close-phone-notice">Entendi</button>
+    </div>
+  </div>
+
+  <!-- SLOT FULL NOTICE (client side) -->
+  <div id="slotFullOverlay" class="modal-overlay" style="display:none">
+    <div class="modal-card manual-modal-card" style="text-align:center;">
+      <div style="font-size:34px; margin-bottom:6px;">⏰</div>
+      <h3 class="modal-title">Horário já ocupado</h3>
+      <p class="modal-sub">Esse horário já está ocupado. Escolha outro horário para continuar o seu agendamento.</p>
+      <button class="btn-primary" data-action="close-slot-notice">Escolher outro horário</button>
     </div>
   </div>
 
@@ -1882,7 +1892,7 @@ async function insertAppointment(obj){
       return created;
     }catch(e){
       // horário já ocupado (trava do banco): NÃO salva só neste aparelho, avisa que ocupou
-      if(e && (e.code === '23505' || /duplicate key|unique constraint/i.test(e.message || ''))) return null;
+      if(e && (e.code === '23505' || /duplicate key|unique constraint|lotado/i.test(e.message || ''))) return null;
       console.error('Supabase insert failed:', e); notifyDbFailure(); return null;
       // falls through to the local fallback below instead of giving up
     }
@@ -1929,7 +1939,9 @@ async function updateAppointmentRow(id, patch){
       }
       return true;
     }catch(e){
-      console.error('Supabase update failed:', e); notifyDbFailure(); return false;
+      console.error('Supabase update failed:', e);
+      if(e && (e.code === '23505' || /duplicate key|unique constraint|lotado/i.test(e.message || ''))) return false;
+      notifyDbFailure(); return false;
     }
   }
   const latest = fallbackBaseList() || await loadAppointments();
@@ -3436,6 +3448,10 @@ function showPhoneNotice(isEmpty){
   document.getElementById('phoneNoticeOverlay').style.display = 'flex';
 }
 
+function showSlotFullNotice(){
+  document.getElementById('slotFullOverlay').style.display = 'flex';
+}
+
 async function handleConfirm(){
   // Defer everything to the next tick. This makes sure we never replace
   // the DOM synchronously while the tap/click is still being processed —
@@ -3482,8 +3498,9 @@ async function handleConfirm(){
     state.appointmentsCache = latest;
     state.time = null;
     state.submitting = false;
-    state.error = 'Esse horário acabou de ser reservado por outra pessoa. Escolha outro horário.';
+    state.error = '';
     render();
+    showSlotFullNotice();
     return;
   }
 
@@ -3533,8 +3550,13 @@ async function handleConfirm(){
   state.submitting = false;
 
   if(!ok){
-    state.error = 'Esse horário pode ter acabado de ser reservado por outra pessoa. Escolha outro horário.';
+    // horário lotado no banco (ou conexão): atualiza a lista e avisa
+    const again = await loadAppointmentsFresh();
+    if(again !== null) state.appointmentsCache = again;
+    state.time = null;
+    state.error = '';
     render();
+    showSlotFullNotice();
     return;
   }
 
@@ -3756,6 +3778,11 @@ document.addEventListener('click', async (e)=>{
   else if(action === 'pick-time'){
     state.time = t.dataset.time;
     render();
+  }
+  else if(action === 'close-slot-notice'){
+    document.getElementById('slotFullOverlay').style.display = 'none';
+    const grid = document.querySelector('.slots-grid');
+    if(grid) grid.scrollIntoView({ block: 'center' });
   }
   else if(action === 'close-phone-notice'){
     document.getElementById('phoneNoticeOverlay').style.display = 'none';
