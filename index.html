@@ -1362,7 +1362,7 @@
   <footer class="notice">
     Ivanildo Hair · agendamentos salvos automaticamente na nuvem.<br>
     Nenhum horário é reservado em duplicidade.<br>
-    <span style="font-size:11px; opacity:.6;">versão 03/12c · limite 2 por horário (feminino)</span><br><br>
+    <span style="font-size:11px; opacity:.6;">versão 03/12d · limite 2 por horário (feminino)</span><br><br>
     <span id="ownerAccessBtn" data-action="open-owner-gate" style="text-decoration:underline; cursor:pointer;">área do proprietário</span>
   </footer>
 
@@ -1521,6 +1521,20 @@
       <h3 class="modal-title">Horário já ocupado</h3>
       <p class="modal-sub">Esse horário já está ocupado. Escolha outro horário para continuar o seu agendamento.</p>
       <button class="btn-primary" data-action="close-slot-notice">Escolher outro horário</button>
+    </div>
+  </div>
+
+  <!-- ESCOLHER ÁREA PARA BLOQUEAR / DESBLOQUEAR O DIA (owner side) -->
+  <div id="areaPickOverlay" class="modal-overlay" style="display:none">
+    <div class="modal-card manual-modal-card" style="text-align:center;">
+      <h3 class="modal-title" id="areaPickTitle">Bloquear o dia inteiro</h3>
+      <p class="modal-sub" id="areaPickSub"></p>
+      <div style="display:flex; flex-direction:column; gap:10px; margin-top:6px;">
+        <button class="btn-primary" data-action="area-pick" data-scope="masculino">💈 Barbearia</button>
+        <button class="btn-primary" data-action="area-pick" data-scope="feminino" style="background:#c9689a;">✂️ Feminino</button>
+        <button class="btn-secondary" data-action="area-pick" data-scope="ambos">Barbearia e Feminino (as duas)</button>
+        <button class="btn-secondary" data-action="area-pick-cancel">Cancelar</button>
+      </div>
     </div>
   </div>
 
@@ -3448,6 +3462,43 @@ function showPhoneNotice(isEmpty){
   document.getElementById('phoneNoticeOverlay').style.display = 'flex';
 }
 
+function openAreaPick(mode){
+  state.areaPickMode = mode;
+  document.getElementById('areaPickTitle').textContent = mode === 'block' ? 'Bloquear o dia inteiro' : 'Desbloquear o dia inteiro';
+  document.getElementById('areaPickSub').textContent = (mode === 'block' ? 'Qual área você quer bloquear em ' : 'Qual área você quer desbloquear em ') + formatDatePretty(state.ownerDate) + '?';
+  document.getElementById('areaPickOverlay').style.display = 'flex';
+}
+
+async function blockWholeDay(scope){
+  if(!confirm(`Bloquear todos os horários livres de ${formatDatePretty(state.ownerDate)} para: ${blockScopeLabel(scope === 'ambos' ? null : scope)}?`)) return;
+  const taken = takenTimesForScope(state.ownerDate, scope);
+  const allSlots = generateAllSlots();
+  const toBlock = allSlots.filter(s => !taken.includes(s));
+  if(toBlock.length > 0){
+    await insertAppointmentsBulk(toBlock.map(s => ({
+      date: state.ownerDate,
+      time: s,
+      status: 'blocked',
+      category: scope === 'ambos' ? null : scope,
+      service: 'Fechado',
+      name: null,
+      phone: null
+    })));
+  }
+  render();
+}
+
+async function unblockWholeDay(scope){
+  const dayBlocks = state.appointmentsCache.filter(a => a.date === state.ownerDate && a.status === 'blocked' && blockMatchesScope(a, scope));
+  if(dayBlocks.length === 0){
+    alert('Não há horários bloqueados nesse dia para essa opção.');
+    return;
+  }
+  if(!confirm(`Desbloquear ${dayBlocks.length} horário(s) bloqueado(s) de ${formatDatePretty(state.ownerDate)} (${blockScopeLabel(scope === 'ambos' ? null : scope)})?`)) return;
+  await deleteBlockedForDate(state.ownerDate, scope);
+  render();
+}
+
 function showSlotFullNotice(){
   document.getElementById('slotFullOverlay').style.display = 'flex';
 }
@@ -4134,34 +4185,21 @@ document.addEventListener('click', async (e)=>{
       alert('Esse dia já está fechado (domingo).');
       return;
     }
-    const scope = state.blockScope;
-    if(!confirm(`Bloquear todos os horários livres de ${formatDatePretty(state.ownerDate)} para: ${blockScopeLabel(scope === 'ambos' ? null : scope)}?`)) return;
-    const taken = takenTimesForScope(state.ownerDate, scope);
-    const allSlots = generateAllSlots();
-    const toBlock = allSlots.filter(s => !taken.includes(s));
-    if(toBlock.length > 0){
-      await insertAppointmentsBulk(toBlock.map(s => ({
-        date: state.ownerDate,
-        time: s,
-        status: 'blocked',
-        category: scope === 'ambos' ? null : scope,
-        service: 'Fechado',
-        name: null,
-        phone: null
-      })));
-    }
-    render();
+    openAreaPick('block');
   }
   else if(action === 'unblock-whole-day'){
-    const scope = state.blockScope;
-    const dayBlocks = state.appointmentsCache.filter(a => a.date === state.ownerDate && a.status === 'blocked' && blockMatchesScope(a, scope));
-    if(dayBlocks.length === 0){
-      alert('Não há horários bloqueados nesse dia para essa opção.');
-      return;
-    }
-    if(!confirm(`Desbloquear ${dayBlocks.length} horário(s) bloqueado(s) de ${formatDatePretty(state.ownerDate)} (${blockScopeLabel(scope === 'ambos' ? null : scope)})?`)) return;
-    await deleteBlockedForDate(state.ownerDate, scope);
-    render();
+    openAreaPick('unblock');
+  }
+  else if(action === 'area-pick-cancel'){
+    document.getElementById('areaPickOverlay').style.display = 'none';
+  }
+  else if(action === 'area-pick'){
+    const scope = t.dataset.scope;
+    const mode = state.areaPickMode;
+    document.getElementById('areaPickOverlay').style.display = 'none';
+    state.blockScope = scope; // o seletor "Bloquear para" também acompanha a escolha
+    if(mode === 'block') await blockWholeDay(scope);
+    else if(mode === 'unblock') await unblockWholeDay(scope);
   }
   else if(action === 'unblock-slot'){
     const id = t.dataset.id;
