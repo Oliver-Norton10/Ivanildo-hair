@@ -1362,7 +1362,7 @@
   <footer class="notice">
     Ivanildo Hair · agendamentos salvos automaticamente na nuvem.<br>
     Nenhum horário é reservado em duplicidade.<br>
-    <span style="font-size:11px; opacity:.6;">versão 03/12b · limite 2 por horário (feminino)</span><br><br>
+    <span style="font-size:11px; opacity:.6;">versão 03/12c · limite 2 por horário (feminino)</span><br><br>
     <span id="ownerAccessBtn" data-action="open-owner-gate" style="text-decoration:underline; cursor:pointer;">área do proprietário</span>
   </footer>
 
@@ -3969,6 +3969,8 @@ document.addEventListener('click', async (e)=>{
   }
   else if(action === 'owner-tab'){
     state.ownerTab = t.dataset.tab;
+    // o bloqueio acompanha a aba: na aba Feminino bloqueia o feminino, na Barbearia a barbearia
+    if(state.ownerTab === 'masculino' || state.ownerTab === 'feminino') state.blockScope = state.ownerTab;
     renderOwner();
   }
   else if(action === 'select-week-day'){
