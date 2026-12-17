@@ -128,6 +128,22 @@
   .occ-toggle span{ margin-left:auto; }
   .occ-rows{ padding:0 12px 8px; }
 
+
+  .avail-datebar{ display:flex; gap:8px; align-items:center; }
+  .avail-datebar input[type=date]{ flex:1; }
+  .avail-times{ display:flex; flex-wrap:wrap; gap:8px; }
+  .avail-time{ background:#e4f3f6; color:var(--teal-dim); border:1px solid var(--teal); border-radius:10px; padding:8px 12px; font-weight:700; font-size:15px; font-family:monospace; text-align:center; }
+  .avail-time small{ display:block; font:600 9px Inter,sans-serif; color:#8A5200; }
+  .avail-time.one{ background:#fdf1dd; border-color:#D9962A; }
+  .avail-days-title{ margin:16px 0 6px; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .avail-days{ display:grid; grid-template-columns:repeat(auto-fill,minmax(78px,1fr)); gap:8px; }
+  .avail-day{ border:1px solid var(--line); background:#fff; border-radius:10px; padding:7px 4px; cursor:pointer; text-align:center; line-height:1.25; }
+  .avail-day span{ display:block; font-size:10px; text-transform:uppercase; color:var(--muted); font-weight:700; }
+  .avail-day b{ display:block; font-size:14px; }
+  .avail-day small{ font-size:11px; color:var(--teal-dim); font-weight:700; }
+  .avail-day.full small{ color:#c0392b; }
+  .avail-day.active{ border-color:var(--teal); background:rgba(27,143,166,.12); }
+
   /* menu lateral fixo (só no computador) */
   .owner-sidebar{ display:none; }
   .owner-sb-toggle, .owner-sb-backdrop{ display:none; }
@@ -1347,6 +1363,7 @@
         <div class="osb-logo">✂ Ivanildo<small>PAINEL</small></div>
         <button class="osb-item active" data-action="owner-today">📋 Hoje</button>
         <div class="osb-group">Agenda</div>
+        <button class="osb-item" data-action="open-avail">🕐 Horários disponíveis</button>
         <button class="osb-item" data-action="open-owner-panel" data-mode="calendar">📅 Calendário</button>
         <button class="osb-item" data-action="open-owner-panel" data-mode="block">🔒 Bloquear horário / dia</button>
         <button class="osb-item" data-action="open-undo-finalized" data-tab="masculino">✔ Atendimentos finalizados</button>
@@ -1370,6 +1387,7 @@
           <div class="owner-menu-wrap">
             <button class="owner-menu-btn" data-action="toggle-owner-menu" title="Mais opções">☰</button>
             <div id="ownerMenuDropdown" class="owner-menu-dropdown" style="display:none">
+              <button class="owner-menu-item" data-action="open-avail">🕐 Horários disponíveis</button>
               <button class="owner-menu-item" data-action="open-general-history">🔍 Buscar cliente / Histórico geral</button>
               <button class="owner-menu-item" data-action="open-client-list">👥 Lista de clientes</button>
               <button class="owner-menu-item" data-action="open-month-summary">📊 Resumo do mês</button>
@@ -1388,6 +1406,7 @@
         <div class="owner-toolbar">
           <div class="day-count" id="ownerDayCount"></div>
           <div class="owner-toolbar-actions">
+            <button class="btn-block-toggle" data-action="open-avail">🕐 Horários livres</button>
             <button class="btn-manual-booking" data-action="open-manual-booking">📞 Agendar por telefone</button>
             <button class="btn-block-toggle" data-action="open-owner-panel" data-mode="block">🔒 Bloquear</button>
           </div>
@@ -1447,7 +1466,7 @@
   <footer class="notice">
     Ivanildo Hair · agendamentos salvos automaticamente na nuvem.<br>
     Nenhum horário é reservado em duplicidade.<br>
-    <span style="font-size:11px; opacity:.6;">versão 04/12d tela nova · limite 2 por horário (feminino)</span><br><br>
+    <span style="font-size:11px; opacity:.6;">versão 16/12 horários livres · limite 2 por horário (feminino)</span><br><br>
     <span id="ownerAccessBtn" data-action="open-owner-gate" style="text-decoration:underline; cursor:pointer;">área do proprietário</span>
   </footer>
 
@@ -1478,6 +1497,20 @@
       </div>
       <div id="clientListCount" class="day-count" style="margin-top:10px;"></div>
       <div id="clientListContent" style="margin-top:6px;"></div>
+    </div>
+  </div>
+
+  <!-- HORÁRIOS DISPONÍVEIS (owner side) -->
+  <div id="availOverlay" class="modal-overlay" style="display:none">
+    <div class="modal-card manual-modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+        <div>
+          <h3 class="modal-title">🕐 Horários disponíveis</h3>
+          <p class="modal-sub">Para responder o cliente que perguntar o que tem livre.</p>
+        </div>
+        <button class="owner-exit-btn" data-action="close-avail">Fechar</button>
+      </div>
+      <div id="availContent"></div>
     </div>
   </div>
 
@@ -1783,6 +1816,10 @@ let state = {
   ownerPanelOpen: false,
   ownerSidebarOpen: false,
   occOpen: false,
+  availOpen: false,
+  availCat: 'masculino',
+  availDate: null,
+  availCopied: false,
   ownerPanelMode: 'calendar',
   ownerSort: 'time', // time = por horário · created = por ordem de chegada do agendamento
   selectedBlockTimes: [],
@@ -2995,6 +3032,77 @@ function renderSharedSlotPanel(){
 }
 
 // painel de ocupação (feminino) para dentro da coluna Feminino, recolhido por padrão
+
+/* ===== Horários disponíveis (consulta rápida para as funcionárias) ===== */
+function nextOpenDate(iso, step){
+  let d = iso;
+  for(let i=0; i<8; i++){ if(!isClosedDate(d)) return d; d = addDaysISO(d, step); }
+  return iso;
+}
+function freeSlotsFor(date, cat){
+  if(!date || isClosedDate(date)) return [];
+  const now = new Date();
+  const nowMin = now.getHours()*60 + now.getMinutes();
+  const isToday = date === todayISO();
+  return generateAllSlots().filter(sl => {
+    if(isToday){ const [h,m] = sl.split(':').map(Number); if(h*60+m <= nowMin) return false; }
+    return !isSlotTakenFor(date, sl, cat, [], null);
+  });
+}
+function availCatLabel(cat){ return cat === 'feminino' ? 'Feminino' : 'Barbearia'; }
+function availMessage(date, cat){
+  const free = freeSlotsFor(date, cat);
+  const when = formatDatePretty(date);
+  if(isClosedDate(date)) return `${SALON_NAME} não atende ${when}.`;
+  if(free.length === 0) return `Não temos mais horários livres na ${availCatLabel(cat)} em ${when}.`;
+  return `Horários disponíveis (${availCatLabel(cat)}) em ${when}:\n${free.join(', ')}\n\nPara agendar: https://ivanildohair.com.br`;
+}
+function renderAvail(){
+  const overlay = document.getElementById('availOverlay');
+  if(!overlay) return;
+  overlay.style.display = state.availOpen ? 'flex' : 'none';
+  if(!state.availOpen) return;
+  const el = document.getElementById('availContent');
+  const date = state.availDate || todayISO();
+  const cat = state.availCat;
+  const free = freeSlotsFor(date, cat);
+  const closed = isClosedDate(date);
+  const chip = (c, label) => `<button class="cat-chip ${cat===c?'active':''}" data-action="avail-cat" data-cat="${c}">${label}</button>`;
+  const days = [];
+  let d = todayISO();
+  for(let i=0; i<14 && days.length < 7; i++){
+    if(!isClosedDate(d)) days.push(d);
+    d = addDaysISO(d, 1);
+  }
+  const dayBtn = iso => {
+    const n = freeSlotsFor(iso, cat).length;
+    const [y,m,dd] = iso.split('-').map(Number);
+    const wd = new Date(y,m-1,dd).toLocaleDateString('pt-BR',{weekday:'short'}).replace('.','');
+    return `<button class="avail-day ${iso===date?'active':''} ${n===0?'full':''}" data-action="avail-pick-day" data-date="${iso}"><span>${wd}</span><b>${String(dd).padStart(2,'0')}/${String(m).padStart(2,'0')}</b><small>${n===0?(iso===todayISO()?'encerrado':'lotado'):n+' livres'}</small></button>`;
+  };
+  const chips = free.map(sl => {
+    const ones = cat === 'feminino' && sharedSlotCount(date, sl) === 1;
+    return `<span class="avail-time ${ones?'one':''}">${sl}${ones?'<small>1 vaga</small>':''}</span>`;
+  }).join('');
+  const navBtn = 'width:38px;height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:700;cursor:pointer;';
+  el.innerHTML = `
+    <div style="display:flex; gap:8px; margin:6px 0 10px;">${chip('masculino','💈 Barbearia')}${chip('feminino','✂️ Feminino')}</div>
+    <div class="avail-datebar">
+      <button data-action="avail-step" data-step="-1" style="${navBtn}">‹</button>
+      <input type="date" id="availDateInput" value="${date}" min="${todayISO()}" max="${maxDateISO()}" data-action="input-avail-date">
+      <button data-action="avail-step" data-step="1" style="${navBtn}">›</button>
+    </div>
+    <p class="modal-sub" style="margin:8px 0;"><b>${formatDatePretty(date)}</b> · ${availCatLabel(cat)}${closed ? '' : ` · ${free.length} horário${free.length===1?'':'s'} livre${free.length===1?'':'s'}`}</p>
+    ${closed ? CLOSED_DAY_NOTICE_HTML
+      : free.length ? `<div class="avail-times">${chips}</div>`
+      : `<div class="empty-note">${date===todayISO() ? 'Sem mais horários livres hoje.' : 'Sem horários livres nesta data.'}</div>`}
+    ${(cat==='masculino' && !closed) ? mascAwayNoticeHtml(date, 'masculino') : ''}
+    ${cat==='feminino' ? '<p class="modal-sub" style="font-size:11px;margin-top:8px;">No feminino cabem até 2 clientes por horário. "1 vaga" = já tem 1 cliente marcada.</p>' : ''}
+    <button class="btn-primary" data-action="avail-copy" style="margin-top:12px;">${state.availCopied ? '✔ Copiado!' : '📋 Copiar para enviar ao cliente'}</button>
+    <div class="avail-days-title">Próximos dias (${availCatLabel(cat)})</div>
+    <div class="avail-days">${days.map(dayBtn).join('')}</div>`;
+}
+
 function sharedSlotColumnHtml(){
   const rows = generateAllSlots()
     .map(s => ({ time: s, count: sharedSlotCount(state.ownerDate, s) }))
@@ -3596,6 +3704,7 @@ function render(){
   renderClientList();
   renderMonthSummary();
   renderDayTotal();
+  renderAvail();
   renderDashboard();
   renderOwnerReschedule();
   renderUndoFinalized();
@@ -3947,6 +4056,36 @@ document.addEventListener('click', async (e)=>{
     state.ownerMenuOpen = false;
     state.dayTotalOpen = true;
     render();
+  }
+  else if(action === 'open-avail'){
+    state.ownerMenuOpen = false;
+    state.availOpen = true;
+    state.availCat = state.ownerTab === 'feminino' ? 'feminino' : 'masculino';
+    state.availDate = nextOpenDate(state.ownerDate && state.ownerDate >= todayISO() ? state.ownerDate : todayISO(), 1);
+    state.availCopied = false;
+    render();
+  }
+  else if(action === 'close-avail'){ state.availOpen = false; render(); }
+  else if(action === 'avail-cat'){ state.availCat = t.dataset.cat; state.availCopied = false; renderAvail(); }
+  else if(action === 'avail-pick-day'){ state.availDate = t.dataset.date; state.availCopied = false; renderAvail(); }
+  else if(action === 'avail-step'){
+    const step = parseInt(t.dataset.step,10) || 1;
+    let iso = addDaysISO(state.availDate || todayISO(), step);
+    iso = nextOpenDate(iso, step);
+    if(iso < todayISO()) iso = nextOpenDate(todayISO(), 1);
+    if(iso > maxDateISO()) iso = state.availDate;
+    state.availDate = iso; state.availCopied = false; renderAvail();
+  }
+  else if(action === 'avail-copy'){
+    const text = availMessage(state.availDate || todayISO(), state.availCat);
+    try{ await navigator.clipboard.writeText(text); }
+    catch(err){
+      const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try{ document.execCommand('copy'); }catch(e2){ prompt('Copie o texto abaixo:', text); }
+      ta.remove();
+    }
+    state.availCopied = true; renderAvail();
+    setTimeout(()=>{ state.availCopied = false; if(state.availOpen) renderAvail(); }, 2500);
   }
   else if(action === 'close-day-total'){
     state.dayTotalOpen = false;
@@ -4449,6 +4588,13 @@ document.addEventListener('input', (e)=>{
     // mid-interaction, just refresh the slot grid below it
     renderSlotsOnly();
   }
+  else if(action === 'input-avail-date'){
+    const picked = e.target.value;
+    if(!picked) return;
+    state.availDate = picked; state.availCopied = false;
+    renderAvail();
+    const inp = document.getElementById('availDateInput'); if(inp) inp.focus();
+  }
   else if(action === 'input-manual-name'){ state.manualName = e.target.value; }
   else if(action === 'input-manual-phone'){ state.manualPhone = e.target.value; }
   else if(action === 'input-general-history-search'){
@@ -4538,6 +4684,7 @@ async function init(){
       renderClientList();
       renderMonthSummary();
       renderDayTotal();
+      renderAvail();
       renderDashboard();
       renderUndoFinalized();
     }, 7000);
@@ -4586,6 +4733,7 @@ async function init(){
       renderClientList();
       renderMonthSummary();
       renderDayTotal();
+      renderAvail();
       renderDashboard();
       renderUndoFinalized();
     }
