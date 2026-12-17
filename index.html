@@ -1466,7 +1466,7 @@
   <footer class="notice">
     Ivanildo Hair · agendamentos salvos automaticamente na nuvem.<br>
     Nenhum horário é reservado em duplicidade.<br>
-    <span style="font-size:11px; opacity:.6;">versão 16/12 horários livres · limite 2 por horário (feminino)</span><br><br>
+    <span style="font-size:11px; opacity:.6;">versão 16/12b · bloqueios conferidos no servidor</span><br><br>
     <span id="ownerAccessBtn" data-action="open-owner-gate" style="text-decoration:underline; cursor:pointer;">área do proprietário</span>
   </footer>
 
@@ -2009,6 +2009,38 @@ async function loadAppointmentsFresh(){
 // Se o servidor (Supabase) não salvar, NÃO guardamos só neste aparelho:
 // isso fazia o bloqueio/agendamento aparecer para quem fez e sumir para os clientes.
 let _lastDbAlert = 0;
+
+const APP_VERSION = '16/12b';
+function showToast(msg, kind){
+  let el = document.getElementById('appToast');
+  if(!el){
+    el = document.createElement('div'); el.id = 'appToast';
+    el.style.cssText = 'position:fixed;left:50%;bottom:130px;transform:translateX(-50%);z-index:200;max-width:92vw;padding:12px 18px;border-radius:12px;font-weight:700;font-size:14px;box-shadow:0 10px 28px rgba(0,0,0,.3);color:#fff;text-align:center;';
+    document.body.appendChild(el);
+  }
+  el.style.background = kind === 'error' ? '#c0392b' : '#1F7A4C';
+  el.textContent = msg; el.style.display = 'block';
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(()=>{ el.style.display = 'none'; }, kind === 'error' ? 8000 : 4000);
+}
+// Depois de bloquear, confere NO SERVIDOR se os bloqueios realmente ficaram salvos
+async function confirmBlocksSaved(date, times, scope, label){
+  if(!HAS_SUPABASE){ showToast(`✔ ${times.length} horário(s) bloqueado(s) (${label})`); return; }
+  const fresh = await loadAppointmentsFresh();
+  if(fresh === null){
+    showToast('Não consegui conferir no servidor agora. Abra a agenda de novo em alguns segundos e confira se o bloqueio aparece.', 'error');
+    return;
+  }
+  state.appointmentsCache = fresh;
+  const saved = times.filter(tm => fresh.some(a => a.date === date && a.time === tm && a.status === 'blocked' && (scope === 'ambos' ? a.category == null : a.category === scope)));
+  if(saved.length === times.length){
+    showToast(`✔ ${saved.length} horário(s) bloqueado(s) no servidor (${label}). Os clientes já veem como ocupado.`);
+  } else {
+    showToast(`⚠ Só ${saved.length} de ${times.length} horários foram salvos no servidor. Tente bloquear de novo.`, 'error');
+  }
+  render();
+}
+
 function notifyDbFailure(){
   const now = Date.now();
   if(now - _lastDbAlert < 4000) return;
@@ -3753,7 +3785,7 @@ async function blockWholeDay(scope){
   const allSlots = generateAllSlots();
   const toBlock = allSlots.filter(s => !taken.includes(s));
   if(toBlock.length > 0){
-    await insertAppointmentsBulk(toBlock.map(s => ({
+    const made = await insertAppointmentsBulk(toBlock.map(s => ({
       date: state.ownerDate,
       time: s,
       status: 'blocked',
@@ -3762,8 +3794,13 @@ async function blockWholeDay(scope){
       name: null,
       phone: null
     })));
+    if(!made){ render(); showToast('⚠ O bloqueio NÃO foi salvo. Tente de novo.', 'error'); return; }
+    render();
+    await confirmBlocksSaved(state.ownerDate, toBlock, scope, blockScopeLabel(scope === 'ambos' ? null : scope));
+    return;
   }
   render();
+  showToast('Nada para bloquear: todos os horários desse dia já estão ocupados ou bloqueados.', 'error');
 }
 
 async function unblockWholeDay(scope){
@@ -4515,8 +4552,9 @@ document.addEventListener('click', async (e)=>{
     const stillTaken = takenTimesForScope(state.ownerDate, scope);
     const toBlock = times.filter(t2 => !stillTaken.includes(t2));
     const skipped = times.length - toBlock.length;
+    let madeBlocks = null;
     if(toBlock.length > 0){
-      await insertAppointmentsBulk(toBlock.map(time => ({
+      madeBlocks = await insertAppointmentsBulk(toBlock.map(time => ({
         date: state.ownerDate,
         time: time,
         status: 'blocked',
@@ -4529,6 +4567,10 @@ document.addEventListener('click', async (e)=>{
     state.ownerBlockMode = false;
     state.selectedBlockTimes = [];
     render();
+    if(toBlock.length > 0){
+      if(!madeBlocks) showToast('⚠ O bloqueio NÃO foi salvo. Tente de novo.', 'error');
+      else await confirmBlocksSaved(state.ownerDate, toBlock, scope, blockScopeLabel(scope === 'ambos' ? null : scope));
+    }
     if(skipped > 0){
       alert(`${skipped} horário(s) já não estavam mais livres e não foram bloqueados. O restante foi bloqueado normalmente.`);
     }
@@ -4660,7 +4702,7 @@ async function init(){
   if(OWNER_LINK_MODE){
     document.body.classList.add('owner-dedicated');
     document.querySelector('.tagline').textContent = 'Painel do Proprietário';
-    document.querySelector('footer.notice').innerHTML = 'Painel exclusivo de Ivanildo · não compartilhe este link.';
+    document.querySelector('footer.notice').innerHTML = 'Painel exclusivo de Ivanildo · não compartilhe este link.<br><span style="font-size:11px;opacity:.6;">versão ' + APP_VERSION + '</span>';
     const exitBtn = document.querySelector('[data-action="exit-owner"]');
     if(exitBtn){
       exitBtn.style.display = 'none';
